@@ -305,6 +305,16 @@ class Jtagice3Protocol(Jtagice3Command):
             raise PyedbglibError("Value out of 32-bit range!")
         self._set_protocol(context, offset, binary.pack_le32(value))
 
+    def set_bytes(self, context, offset, data):
+        """
+        Sets a block of bytes
+
+        :param context: context (address) to set
+        :param offset: offset address to set
+        :param data: bytes to set
+        """
+        self._set_protocol(context, offset, bytearray(data))
+
     def _set_protocol(self, context, offset, data):
         """
         Generic function for setting parameters

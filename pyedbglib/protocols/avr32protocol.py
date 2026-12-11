@@ -85,6 +85,12 @@ class Avr32Protocol(Jtagice3Protocol):
     AVR32_TAP_IR = 0x00
     AVR32_TAP_DR = 0x01
 
+    # SAB address spaces.  The address space is encoded in the upper byte of a
+    # 40-bit SAB address, while the lower 32 bits hold the address/offset within
+    # that space.
+    AVR32_ADDRESS_SPACE_DEBUG = 0x01
+    AVR32_ADDRESS_SPACE_BASE = 0x05
+
     AVR32_FAILURE_OK = 0x00
 
     def __init__(self, transport):
@@ -100,6 +106,34 @@ class Avr32Protocol(Jtagice3Protocol):
         :return: SAB address
         """
         return binary.pack_le32(address & 0xFFFFFFFF) + bytearray([(address >> 32)])
+
+    @staticmethod
+    def sab_address(address_space, address):
+        """
+        Build a SAB address from an address space and a 32-bit offset
+
+        :param address_space: SAB address space (AVR32_ADDRESS_SPACE_*)
+        :param address: 32-bit address/offset within the address space
+        :return: 40-bit SAB address
+        """
+        return (address_space << 32) | (address & 0xFFFFFFFF)
+
+    # Query helpers
+    def read_memtypes(self):
+        """Return the list of memory types supported for read"""
+        return self.query(self.AVR32_QUERY_READ_MEMTYPES)
+
+    def write_memtypes(self):
+        """Return the list of memory types supported for write"""
+        return self.query(self.AVR32_QUERY_WRITE_MEMTYPES)
+
+    def supported_commands(self):
+        """Return the list of supported command IDs"""
+        return self.query(self.AVR32_QUERY_COMMANDS)
+
+    def command_versions(self):
+        """Return the command versions for the supported commands"""
+        return self.query(self.AVR32_QUERY_COMMAND_VERSIONS)
 
     # Physical / connection commands
     def activate_physical(self, use_reset=False):
@@ -136,6 +170,20 @@ class Avr32Protocol(Jtagice3Protocol):
         """
         self.logger.debug("Erase")
         return self.check_response(self.jtagice3_command_response(bytearray([self.CMD_AVR32_ERASE, self.CMD_VERSION0])))
+
+    def erase_section(self, unlock, memtype, start_address, pages):
+        """
+        Erase a contiguous flash section
+
+        :param unlock: True to unlock flash regions before erasing
+        :param memtype: memory type (section) to erase
+        :param start_address: start address of the section
+        :param pages: number of pages to erase
+        """
+        self.logger.debug("Erase section")
+        return self.check_response(self.jtagice3_command_response(
+            bytearray([self.CMD_AVR32_ERASE_SECTION, self.CMD_VERSION0, int(bool(unlock)), memtype]) +
+            binary.pack_le32(start_address) + binary.pack_le16(pages)))
 
     def halt(self, value):
         """
@@ -188,9 +236,12 @@ class Avr32Protocol(Jtagice3Protocol):
         :return: memory read
         """
         self.logger.debug("Reading memory...")
+        # The AVR32 READ command is version 1 (see
+        # AVR32_QUERY_COMMAND_VERSIONS); version 0 does not return the
+        # requested data reliably.
         return self.check_response(self.jtagice3_command_response(
-            bytearray([self.CMD_AVR32_READ, self.CMD_VERSION0, memtype]) + self._pack_sab(address) + binary.pack_le32(
-                num_bytes)))
+            bytearray([self.CMD_AVR32_READ, self.CMD_VERSION1, memtype]) + self._pack_sab(address) +
+            binary.pack_le32(num_bytes)))
 
     def memory_write(self, memtype, address, data):
         """
