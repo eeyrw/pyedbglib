@@ -115,7 +115,16 @@ class AvrCommand(CmsisDapUnit):
 
     # Chops command up into fragments
     def _fragment_command_packet(self, command_packet):
-        packets_total = int((len(command_packet) / (self.payload_start)) + 1)
+        if self.payload_start <= 0:
+            raise AvrCommandError("Invalid AVR HID report size")
+        # FragmentInfo has a 4-bit total-fragments field (1..15).  Use ceiling
+        # division: the old len/self.payload_start + 1 formula sent an extra
+        # zero-length fragment when the length was an exact multiple.
+        packets_total = (len(command_packet) + self.payload_start - 1) // self.payload_start
+        if packets_total < 1 or packets_total > 0xF:
+            raise AvrCommandError(
+                "AVR command needs {} fragments; the protocol allows 1..15".format(
+                    packets_total))
         self.logger.debug("Fragmenting AVR command into {:d} chunks".format(packets_total))
         fragments = []
         for i in range(0, packets_total):

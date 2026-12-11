@@ -1,5 +1,6 @@
 """HID transport layer based on Cython and Hidapi"""
 import sys
+import time
 try:
     import hid
 except ImportError:
@@ -24,6 +25,7 @@ class CyHidApiTransport(HidTransportBase):
         self.logger.debug("Cython HIDAPI transport")
         super(CyHidApiTransport, self).__init__()
         self.blocking = True
+        self.read_timeout_ms = 5000
         self.hid_device = None
 
     def _linux_udev_rule_check(self, device):
@@ -51,7 +53,15 @@ class CyHidApiTransport(HidTransportBase):
         self.logger.debug("Detecting Atmel/Microchip CMSIS-DAP compliant devices on USB")
         devices = hid.enumerate()
         for device in devices:
-            if device['vendor_id'] in VID_LIST and PRODUCT_SUBSTRING in device['product_string']:
+            product_string = device.get('product_string') or ''
+            # A JTAGICE3 can re-enumerate with an empty product string after a
+            # USB transfer is aborted (for example when a debugger process is
+            # killed while a HID read is pending).  The HID path is still
+            # usable, so identify it by VID/PID and open by path below.
+            if not product_string and sys.platform == 'win32' and \
+                    device['vendor_id'] == 0x03EB and device['product_id'] == 0x2140:
+                product_string = 'JTAGICE3 CMSIS-DAP'
+            if device['vendor_id'] in VID_LIST and PRODUCT_SUBSTRING in product_string:
                 # Python 2.7 does not know how to deal with unicode symbols implicitly
                 # This code is here to prevent a crash
                 try:
@@ -76,8 +86,9 @@ class CyHidApiTransport(HidTransportBase):
                 detected_device = HidTool(device['vendor_id'],
                                           device['product_id'],
                                           device['serial_number'],
-                                          device['product_string'],
+                                          product_string,
                                           device['manufacturer_string'])
+                detected_device.path = device.get('path')
                 self._linux_udev_rule_check(detected_device)
 
                 # Default to 64 until proven otherwise
@@ -96,7 +107,13 @@ class CyHidApiTransport(HidTransportBase):
             device.vendor_id, device.product_id, device.product_string, device.serial_number)
         hid_device = hid.device()
         try:
-            hid_device.open(device.vendor_id, device.product_id, device.serial_number)
+            # Opening by path avoids hid_open(vid, pid, serial) matching.  It
+            # also works when the tool re-enumerated with an empty product
+            # string after an aborted transfer.
+            if getattr(device, 'path', None):
+                hid_device.open_path(device.path)
+            else:
+                hid_device.open(device.vendor_id, device.product_id, device.serial_number)
         except OSError:
             self._linux_udev_rule_check(device)
             raise
@@ -179,11 +196,20 @@ class CyHidApiTransport(HidTransportBase):
         """
         self.logger.debug("HID::read")
         if self.blocking:
-            response = self.hid_device.read(self.device.packet_size)
+            response = self.hid_device.read(self.device.packet_size, self.read_timeout_ms)
+            if not response:
+                raise PyedbglibHidError(
+                    "Timeout waiting for HID response ({} ms)".format(self.read_timeout_ms))
         else:
             response = []
+            deadline = time.time() + (self.read_timeout_ms / 1000.0)
             while not response:
-                # TODO: Non-blocking mode should have a timeout here.
-                response = self.hid_device.read(self.device.packet_size)
+                response = self.hid_device.read(self.device.packet_size, 0)
+                if response:
+                    break
+                if time.time() >= deadline:
+                    raise PyedbglibHidError(
+                        "Timeout waiting for HID response ({} ms)".format(self.read_timeout_ms))
+                time.sleep(0.001)
         self.logger.debug("HID::read read {:d} bytes".format(len(response)))
         return bytearray(response)

@@ -93,9 +93,68 @@ class Avr32Protocol(Jtagice3Protocol):
 
     AVR32_FAILURE_OK = 0x00
 
+    # AVR32GENERIC failure codes, from EDBG-based Tools Protocols
+    # DS50002630A section 6.4 (Avr32GenericFailureCodes).
+    AVR32_ERRORS = {
+        0x01: 'NACK received from target',
+        0x02: 'Incorrect packet length',
+        0x03: 'Receive function timeout',
+        0x04: 'Receive did not sync',
+        0x05: 'Incorrect packet length',
+        0x06: 'Transmit buffer overflow',
+        0x07: 'Invalid memtype',
+        0x08: 'Write error',
+        0x09: 'Write busy',
+        0x0A: 'Short packet received',
+        0x0B: 'Erase command timeout',
+        0x0C: 'Flash controller busy (FLASHREADY timeout)',
+        0x0D: 'Illegal state',
+        0x0E: 'Feature not supported',
+        0x0F: 'Programming error (PROGE)',
+        0x10: 'Lock error (LOCKE)',
+        0x11: 'Single stepping timeout',
+        0x12: 'Read busy',
+        0x13: 'Read error',
+        0x14: 'aWire hardware init error',
+        0x15: 'No response from aWire',
+        0x16: 'No target power',
+        0x17: 'Command not implemented',
+        0x18: 'Unsupported hardware',
+        0x19: 'JTAG master init error',
+        0x1A: 'No device found',
+        0x1B: 'JTAG master error',
+        0x1D: 'Invalid size',
+        0x1E: 'Invalid address',
+        0x1F: 'aWire set baud error',
+        0x20: 'Invalid data',
+        0x21: 'Invalid physical mode',
+        0x22: 'Invalid clock speed',
+        0x23: 'aWire error response',
+        0x24: 'aWire RX overflow',
+        0x25: 'aWire CRC error',
+        0x26: 'aWire TUNE error',
+        0x29: 'JTAG master was busy',
+        0x2A: 'JTAG master timeout',
+        0x2B: 'Bad parameter value',
+        0x2C: 'Erase error',
+        0x2D: 'Insufficient configuration',
+        0x2E: 'Invalid emulator mode',
+        0x2F: 'CPU wait timeout',
+        0x30: 'CPU not in debug mode',
+        0x31: 'CPU debug mode timeout',
+        0x32: 'Unexpected aWire read/write status',
+        0x33: 'Data transmit timeout',
+        0xFE: 'Internal response error',
+        0xFF: 'Unknown failure',
+    }
+
     def __init__(self, transport):
         self.logger = getLogger(__name__)
         super(Avr32Protocol, self).__init__(transport, Jtagice3Protocol.HANDLER_AVR32_GENERIC)
+
+    def error_as_string(self, code):
+        """Map AVR32GENERIC failure codes to descriptive text."""
+        return self.AVR32_ERRORS.get(code, super(Avr32Protocol, self).error_as_string(code))
 
     @staticmethod
     def _pack_sab(address):

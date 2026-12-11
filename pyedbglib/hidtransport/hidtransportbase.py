@@ -23,6 +23,7 @@ class HidTool(object):
         self.serial_number = serial_number
         self.product_string = product_string
         self.manufacturer_string = manufacturer_string
+        self.path = None
         self.firmware_version = ""
         self.device_vendor_id = ""
         self.device_name = ""
